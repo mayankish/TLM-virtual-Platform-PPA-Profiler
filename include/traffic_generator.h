@@ -84,8 +84,11 @@ private:
         std::uniform_int_distribution<int>      size_pick(0, 2); // 1,2,4 bytes
         std::uniform_real_distribution<double>  unit(0.0, 1.0);
         std::uniform_int_distribution<int>      ws_pick(1, 4);
+        std::uniform_int_distribution<int>      idle_pick(0, 6); // CPU "think time" gap, cycles
         const uint8_t sizes[3] = {1, 2, 4};
         for (int i = 0; i < n; ++i) {
+            int idle = idle_pick(rng_);
+            if (idle > 0) wait(bridge_timing::cycles(idle));
             uint32_t addr = cfg_.base_addr + static_cast<uint32_t>(reg_pick(rng_)) * 4;
             bool     write = rw_pick(rng_) == 1;
             uint8_t  size  = sizes[size_pick(rng_)];
