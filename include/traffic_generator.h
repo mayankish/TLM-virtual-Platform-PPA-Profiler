@@ -82,17 +82,30 @@ private:
         std::uniform_int_distribution<int>      reg_pick(0, cfg_.num_regs - 1);
         std::uniform_int_distribution<int>      rw_pick(0, 1);
         std::uniform_int_distribution<int>      size_pick(0, 2); // 1,2,4 bytes
+        std::uniform_real_distribution<double>  unit(0.0, 1.0);
+        std::uniform_int_distribution<int>      ws_pick(1, 4);
         const uint8_t sizes[3] = {1, 2, 4};
         for (int i = 0; i < n; ++i) {
             uint32_t addr = cfg_.base_addr + static_cast<uint32_t>(reg_pick(rng_)) * 4;
             bool     write = rw_pick(rng_) == 1;
             uint8_t  size  = sizes[size_pick(rng_)];
             uint32_t wdata = static_cast<uint32_t>(rng_());
+
+            // Realistic slave-side variation: ~15% of accesses hit a few
+            // extra PREADY wait cycles, ~2% trigger a PSLVERR -- mirrors a
+            // peripheral with occasional contention/backpressure rather
+            // than the idealized zero-wait-state default.
+            if (unit(rng_) < 0.15) target_.set_wait_states(ws_pick(rng_));
+            if (unit(rng_) < 0.02) target_.inject_error_once();
+
             do_txn(addr, wdata, write, size, TxnSource::CPU);
+            target_.set_wait_states(0);
         }
     }
 
     void run_dma(int descriptors, int burst) {
+        std::uniform_real_distribution<double> unit(0.0, 1.0);
+        std::uniform_int_distribution<int>     ws_pick(1, 3);
         for (int d = 0; d < descriptors; ++d) {
             // Descriptor fetch overhead: modeled as a fixed small gap,
             // analogous to the real DMA's descriptor-read latency.
@@ -100,7 +113,13 @@ private:
             for (int b = 0; b < burst; ++b) {
                 uint32_t addr  = cfg_.base_addr + static_cast<uint32_t>(b % cfg_.num_regs) * 4;
                 uint32_t wdata = 0xD000'0000u | (static_cast<uint32_t>(d) << 8) | static_cast<uint32_t>(b);
+
+                // Occasional backpressure on the APB target, e.g. the
+                // register file is momentarily busy -- ~8% of beats.
+                if (unit(rng_) < 0.08) target_.set_wait_states(ws_pick(rng_));
+
                 do_txn(addr, wdata, true, 4, TxnSource::DMA);
+                target_.set_wait_states(0);
             }
         }
     }
