@@ -18,17 +18,12 @@ generated from real simulator output.
 
 ## Architecture
 
-```
-TrafficGenerator  --b_transport-->  AhbApbBridge  --b_transport-->  ApbTarget
- (single master,                    (SETUP + ACCESS                (8x32-bit
-  cpu/dma workloads,                 + error-extension               register file,
-  selftest scenario)                 timing, derived from            PREADY wait states,
-                                      ahb_to_apb_bridge.sv FSM)       PSLVERR injection)
-        |
-        v
-   Profiler (per-txn CSV log)  -->  scripts/generate_report.py  -->  results/*.png, report.md
-```
+![Architecture block diagram](docs/architecture_diagram.png)
 
+- **scripts/run_sweep.sh** drives the compiled `build/platform` binary through
+  all 4 scenarios (`selftest`, `cpu`, `dma`, `mixed`) plus the 7-point DMA
+  burst-size sweep — every box below it in the diagram runs once per
+  invocation.
 - **TrafficGenerator** is the single AHB-Lite-style master (the real bridge
   supports only one `PSEL` source, so this model does too). It issues two
   workload styles through the same port: short random CPU register
@@ -70,7 +65,9 @@ scripts/
   run_sweep.sh             Runs all scenarios + the DMA burst-size sweep
   generate_report.py        Produces plots, sweep_throughput.csv, report.md
 results/                  All real, committed simulator output (see Results)
-docs/                     Supplementary notes
+docs/
+  architecture_diagram.png  Figure block diagram of the platform (this README)
+  execution_log.png          Real terminal screenshot of `bash scripts/run_sweep.sh`
 tb/                       (reserved for future co-simulation / RTL cross-check)
 Makefile
 ```
@@ -124,10 +121,38 @@ machine-generated summary.
 | Mixed-scenario bus utilization | 55.7% |
 | DMA throughput, burst=1 → burst=64 | 100 → 181 MB/s |
 
-- `results/latency_histogram.png` — CPU vs DMA latency distribution
-- `results/utilization_timeline.png` — bus utilization in 100ns windows, mixed scenario (clear burst/idle structure)
-- `results/throughput_vs_burst_size.png` — DMA effective throughput vs. descriptor burst size (1..64), showing descriptor-fetch overhead amortizing as burst size grows
-- `results/sweep_throughput.csv`, `results/transactions_*.csv`, `results/sweep/*.csv` — raw data behind every plot
+### Execution log (real `bash scripts/run_sweep.sh` run)
+
+![Terminal output of scripts/run_sweep.sh](docs/execution_log.png)
+
+The selftest block above replays the real `tb_ahb_to_apb.sv` test cases
+(T1/T2/T3/T5/T6/T7/T8) against the TLM model — `Results: 9 PASSED 0 FAILED`
+is the unedited simulator output, immediately followed by the `cpu` scenario
+(`transactions=200 bridge_errors=7`) that feeds `results/transactions_cpu.csv`.
+
+### Per-source transaction latency (CPU vs DMA)
+
+![Transaction latency distribution, CPU vs DMA](results/latency_histogram.png)
+
+### Bus utilization over time (mixed scenario)
+
+![Bus utilization timeline, mixed scenario](results/utilization_timeline.png)
+
+Clear burst/idle structure: utilization repeatedly spikes to 100% during a
+DMA burst or back-to-back CPU run, then drops during the synthetic CPU
+think-time gaps — exactly the traffic shape `traffic_generator.h` is
+designed to produce.
+
+### DMA throughput vs burst size
+
+![DMA throughput vs burst size](results/throughput_vs_burst_size.png)
+
+Throughput rises from 100 MB/s at burst=1 to 181 MB/s at burst=64 as the
+fixed per-descriptor SETUP/ACCESS overhead amortizes over more transfers —
+the classic descriptor-fetch-overhead curve, measured directly from the
+7-point sweep (`results/sweep/dma_burst{1,2,4,8,16,32,64}.csv`).
+
+- `results/sweep_throughput.csv`, `results/transactions_*.csv`, `results/sweep/*.csv`, `results/selftest.csv` — raw data behind every plot and table above
 
 ## Data Sources / Assumptions
 
